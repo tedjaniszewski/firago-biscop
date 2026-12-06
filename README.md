@@ -1,12 +1,13 @@
-# FiraGO Biblical Hebrew
+# FiraGO Biscop
 
-*Version "Biblical Hebrew 0.3" (2026-12-06) on FiraGO 1.001, upstream commit `5bbcb9d` of github.com/bBoxType/FiraGO.*
+*Version "Biscop 0.4" (2026-12-06; until 0.3 the family was "FiraGO Biblical Hebrew") on FiraGO 1.001, upstream commit `5bbcb9d` of github.com/bBoxType/FiraGO.*
 
-A fork of FiraGO (bBox Type; SIL Open Font License 1.1, `OFL.txt`) whose Hebrew
+A fork of FiraGO (bBox Type; SIL Open Font License 1.1, `OFL.txt`) made for the
+Biscop.org library of Bibles, Church Fathers and Bible dictionaries. Its Hebrew
 can set the Masoretic Text: every point and accent in any biblical combination,
 placed without collision. The outlines are FiraGO's; what is new is the layout
-of the script `hebr`, a handful of derived glyphs, and the critical signs of
-the Greek New Testament (§3, 13). Latin, Greek, Arabic and the rest are
+of the script `hebr`, a handful of derived glyphs, the critical signs of
+the Greek New Testament (§3, 13) and the letters of transliteration (§3, 14). Latin, Greek, Arabic and the rest are
 otherwise untouched: the fonts are the whole of FiraGO, not a Hebrew subset.
 
 Guides: the *SBL Hebrew Font User Manual* 1.5x and the documentation of
@@ -24,7 +25,7 @@ github.com/bdenckla/MAM-basics).
 | `engines.py` | shapes every word with HarfBuzz's own shaper and with CoreText (on a Mac) and reports where glyphs or positions differ |
 | `corpus_uxlc.py`, `corpus_mam.py` | word and verse lists from the two corpora |
 | `proof_cases.txt`, `proofs/` | the hard cases, rendered in the fork and in upstream FiraGO |
-| `fonts/`, `fonts/woff2/` | the built family, `FiraGOBiblicalHebrew-{Weight}.ttf` |
+| `fonts/`, `fonts/woff2/` | the built family, `FiraGOBiscop-{Weight}.ttf` |
 | `reports/` | `collide_*.tsv` and `engines_*.tsv` for each font; `collide_firago_upstream.tsv` for FiraGO itself |
 
 Rebuild: clone github.com/bBoxType/FiraGO, then
@@ -86,6 +87,13 @@ hides the points from positioning; the fork removes that.
     and cap height, so every weight and the Italics have them; the shapes
     follow the SBLGNT's print and Helvetica's set (`proofs/apparatus_signs.png`).
 
+14. **Transliteration** (0.4), all made from FiraGO's outlines and set by its
+    own anchors: prime and double prime (U+2032, 2033); ḳ Ḳ ḫ Ḫ ḇ Ḇ ḵ Ḵ ẖ ḩ Ḩ
+    ḁ Ḁ ṃ Ṃ ḗ Ḗ; the right half ring ʾ (U+02BE), the reversed comma ʽ (U+02BD,
+    also at U+201B), the centred half rings (U+02D2, 02D3); and four combining
+    marks, U+0314, 032E, 0351, 0357, which attach as FiraGO's own marks do.
+    The new letters kern as their base letters (`proofs/transliteration.png`).
+
 Encoding expected: the order of SBL Hebrew's manual (letter, shin/sin dot,
 dagesh, rafe, vowels, meteg, accents). HarfBuzz reorders marks by a modified
 combining class in any case, so most other orders give the same result; CGJ is
@@ -122,20 +130,20 @@ what holds an order that matters.
    "top meteg" for the dehi stress helper.
 2. Dual cantillation of the Decalogue is set as encoded (both accents on the
    letter); no special arrangement.
-3. New drawings: the yerah ben yomo and the critical signs; the medial-meteg hatafs, the
+3. New drawings: the yerah ben yomo and the critical signs; the transliteration
+   letters are composed; the medial-meteg hatafs, the
    stress-helper forms and the other new marks are composed or scaled from
    FiraGO's outlines.
 4. Kerning between pointed words is FiraGO's; a mark group wider than its
    letter widens the letter rather than overhanging the neighbour.
 
 5. The other characters of the Biscop.org library that FiraGO lacks
-   (`reports/biscop_library_missing_chars.tsv`, 134 in all): transliteration
-   letters and half rings, prime and double prime, Fraktur sigla, Coptic,
-   Syriac, a few symbols.
+   (`reports/biscop_library_missing_chars.tsv`, as it stood before 0.3):
+   Fraktur sigla, Coptic, Syriac, a few symbols.
 
 ## 6. Licence
 
 The fonts: SIL OFL 1.1 (`OFL.txt`), as FiraGO. The scripts: MIT (`LICENSE`). FiraGO's `OFL.txt` declares no Reserved Font Name, but
-the fork is still named apart ("FiraGO Biblical Hebrew") so that it is not mistaken for
+the fork is still named apart ("FiraGO Biscop") so that it is not mistaken for
 the original. Copyright in the outlines: bBox Type GmbH / Carrois Corporate
 and HERE Europe B.V.

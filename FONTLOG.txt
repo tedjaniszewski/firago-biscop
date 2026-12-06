@@ -1,13 +1,30 @@
-FONTLOG for FiraGO Biblical Hebrew
-=================================
+FONTLOG for FiraGO Biscop
+=========================
 
-FiraGO Biblical Hebrew is a derivative of FiraGO 1.001 (bBox Type GmbH, Carrois
+FiraGO Biscop (until 0.3 "FiraGO Biblical Hebrew") is a derivative of FiraGO 1.001 (bBox Type GmbH, Carrois
 Corporate GbR and HERE Europe B.V.; https://github.com/bBoxType/FiraGO),
 released under the SIL Open Font License 1.1 (OFL.txt). It adds to FiraGO's
 Hebrew the layout needed to set the Masoretic Text. See README.md.
 
 ChangeLog
 ---------
+2026-12-06  Biscop 0.4.
+  - Family renamed "FiraGO Biscop" (files FiraGOBiscop-*.ttf); repository
+    github.com/tedjaniszewski/firago-biscop.
+  - Transliteration: U+2032, 2033; U+1E00, 1E01, 1E06, 1E07, 1E16, 1E17, 1E28,
+    1E29, 1E2A, 1E2B, 1E32-1E35, 1E42, 1E43, 1E96; U+02BD, 02BE, 02D2, 02D3,
+    201B; combining U+0314, 032E, 0351, 0357 (build.py, transliteration). The
+    letters are composed with FiraGO's anchors and take their base letter's
+    anchors and class kerning; the marks join the classes of their kin.
+
+2026-12-06  Biblical Hebrew 0.3.
+  - Critical signs of the Greek New Testament added: U+2E00-2E0D and the double
+    square brackets U+27E6, 27E7 (also mapped at U+301A, 301B), drawn by
+    build.py (apparatus) from the square bracket's strokes and the cap height;
+    all thirty fonts.
+  - reports/biscop_library_missing_chars.tsv: the characters of the Biscop.org
+    library that the fonts still lack.
+
 2026-12-06  Biblical Hebrew 0.2.
   - Holam on vav: U+05B9 (holam male) over the vav, U+05BA (holam haser,
     vav haluma) at its left corner.
@@ -29,11 +46,3 @@ ChangeLog
     sheva; furtive patah; floating holam; masora circle between letters.
   - Family renamed "FiraGO Biblical Hebrew"; tables hdmx, LTSH, VDMX, DSIG dropped.
   - Fifteen Roman weights.
-
-2026-12-06  0.3
-  - Critical signs of the Greek New Testament added: U+2E00-2E0D and the double
-    square brackets U+27E6, 27E7 (also mapped at U+301A, 301B), drawn by
-    build.py (apparatus) from the square bracket's strokes and the cap height;
-    all thirty fonts.
-  - reports/biscop_library_missing_chars.tsv: the characters of the Biscop.org
-    library that the fonts still lack.

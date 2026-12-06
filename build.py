@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""build.py: make the Masoretic fork of FiraGO from an upstream FiraGO TTF.
+"""build.py: make FiraGO Biscop, the fork of FiraGO for the Biscop.org library, from an upstream FiraGO TTF.
 
-    python build.py FiraGO-Regular.ttf out/FiraGOBiblicalHebrew-Regular.ttf [--fea out/x.fea]
+    python build.py FiraGO-Regular.ttf out/FiraGOBiscop-Regular.ttf [--fea out/x.fea]
 
 FiraGO 1.001 (bBox Type, SIL OFL 1.1) has a glyph for every Hebrew point and
 accent but positions them one at a time. This script keeps every outline and
@@ -16,6 +16,9 @@ every non-Hebrew feature, and gives the script `hebr` a new layout:
                marks below (and marks above) chained right to left in the order
                of the text; the group centred; narrow letters widened; holam,
                the prepositive and postpositive accents kept clear of the rest.
+
+Besides the Hebrew: the critical signs of the Greek New Testament (apparatus) and the letters and
+signs of transliteration (transliteration), drawn or composed from FiraGO's own outlines.
 
 Everything is computed from the font's own outlines and anchors, so the same
 script serves every weight. See README.md for the encoding it expects.
@@ -35,8 +38,8 @@ from fontTools.misc.transform import Transform
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 
 FAMILY_OLD = "FiraGO"
-FAMILY_NEW = "FiraGO Biblical Hebrew"
-VERSION_NOTE = "Biblical Hebrew 0.3"
+FAMILY_NEW = "FiraGO Biscop"
+VERSION_NOTE = "Biscop 0.4"
 
 G = 30          # gap between neighbouring marks
 TOL = 12        # shifts and widenings smaller than this are not made
@@ -339,6 +342,152 @@ def apparatus(font, cmap_new):
     put(0x2E0D, flip(bar))
 
 
+# ---------------------------------------------------------------- transliteration
+
+def _markbase(font):
+    for lk in font["GPOS"].table.LookupList.Lookup:
+        for st in lk.SubTable:
+            st = st.ExtSubTable if lk.LookupType == 9 else st
+            if type(st).__name__ == "MarkBasePos":
+                yield st
+
+
+def latin_attach(font, base, mark):
+    """Where FiraGO's own anchors put `mark` on `base`: the mark's offset as a component."""
+    for st in _markbase(font):
+        mk, bs = st.MarkCoverage.glyphs, st.BaseCoverage.glyphs
+        if mark in mk and base in bs:
+            r = st.MarkArray.MarkRecord[mk.index(mark)]
+            a = st.BaseArray.BaseRecord[bs.index(base)].BaseAnchor[r.Class]
+            if a is not None:
+                return a.XCoordinate - r.MarkAnchor.XCoordinate, a.YCoordinate - r.MarkAnchor.YCoordinate
+    return None
+
+
+def compose(font, name, parts):
+    pen = TTGlyphPen(None)
+    for g, dx, dy in parts:
+        for c in contours(font, g):
+            replay(c, TransformPen(pen, Transform().translate(dx, dy)))
+    add_glyph(font, name, pen.glyph(), font["hmtx"][parts[0][0]][0])
+
+
+def mirrored(font, src, name, dx=0, dy=0, adv=None):
+    """src mirrored left to right about the middle of its ink (the Italics keep their lean), then moved."""
+    slant = math.tan(math.radians(-font["post"].italicAngle))
+    pts = [(x - slant * y) for c in contours(font, src) for op, args in c for (x, y) in args]
+    c2 = min(pts) + max(pts)
+    t = Transform(1, 0, slant, 1, 0, 0).translate(dx + c2, dy).scale(-1, 1).transform(Transform(1, 0, -slant, 1, 0, 0))
+    pen = TTGlyphPen(None)
+    for c in contours(font, src):
+        replay(c, ReverseContourPen(TransformPen(pen, t)))
+    add_glyph(font, name, pen.glyph(), font["hmtx"][src][0] if adv is None else adv)
+
+
+def transliteration(font, cmap_new):
+    """Letters and signs of the transliteration of Hebrew, Arabic and Assyrian that FiraGO lacks, all
+    made from its own outlines and set by its own anchors: prime and double prime; k, h, b, a, m and
+    e with marks; the right half ring, the reversed comma, the centred half rings; four combining
+    marks (U+0314, 032E, 0351, 0357), which attach as their nearest kin in FiraGO do."""
+    cm, order = font.getBestCmap(), set(font.getGlyphOrder())
+    slant = math.tan(math.radians(-font["post"].italicAngle))
+    made_marks, made_bases = {}, {}                  # new glyph -> its kin (mark) or its letter (base)
+
+    def new(cp):
+        return cp not in cm and cp not in cmap_new
+
+    for cp, src in ((0x2032, u(0x2B9)), (0x2033, u(0x2BA))):
+        if new(cp) and src in order:
+            copy_glyph(font, src, u(cp)); cmap_new[cp] = u(cp)
+    # spacing signs
+    if new(0x2BE) and u(0x2BF) in order:
+        mirrored(font, u(0x2BF), u(0x2BE)); cmap_new[0x2BE] = u(0x2BE)
+        x0, y0, x1, y1 = bounds(font, u(0x2BF))
+        dy = font["OS/2"].sxHeight / 2 - (y0 + y1) / 2
+        copy_glyph(font, u(0x2BF), u(0x2D3), Transform().translate(slant * dy, dy)); cmap_new[0x2D3] = u(0x2D3)
+        mirrored(font, u(0x2BF), u(0x2D2), 0, dy); cmap_new[0x2D2] = u(0x2D2)
+    if new(0x2BD) and "quoteright" in order:
+        mirrored(font, "quoteright", u(0x2BD)); cmap_new[0x2BD] = u(0x2BD)
+        cmap_new.setdefault(0x201B, u(0x2BD)) if new(0x201B) else None
+    # combining marks, each with the middle of its ink where its kin's is
+    def mid(g):
+        b = bounds(font, g)
+        return (b[0] + b[2]) / 2 - slant * (b[1] + b[3]) / 2
+    def mark(cp, src, kin, flip=False, top=False):
+        if not new(cp) or src not in order or kin not in order:
+            return
+        dy = bounds(font, kin)[3] - bounds(font, src)[3] if top else 0
+        dx = mid(kin) - mid(src)                   # in upright measure
+        if flip:
+            mirrored(font, src, u(cp), dx, dy, adv=0)
+        else:
+            copy_glyph(font, src, u(cp), Transform().translate(dx + slant * dy, dy), adv=0)
+        cmap_new[cp] = u(cp); made_marks[u(cp)] = kin
+    mark(0x351, u(0x2BF), u(0x304))
+    mark(0x357, u(0x2BF), u(0x304), flip=True)
+    mark(0x314, u(0x313), u(0x313), flip=True)
+    mark(0x32E, u(0x306), u(0x331), top=True)
+    # the new marks join their kin's classes
+    import copy
+    for st in _markbase(font):
+        mk = st.MarkCoverage.glyphs
+        for g, kin in made_marks.items():
+            if kin in mk and g not in mk:
+                st.MarkArray.MarkRecord.append(copy.deepcopy(st.MarkArray.MarkRecord[mk.index(kin)]))
+                mk.append(g)
+        st.MarkArray.MarkCount = len(mk)
+    # letters with marks
+    todo = [(0x1E32, "K", "dotbelowcomb"), (0x1E33, "k", "dotbelowcomb"), (0x1E42, "M", "dotbelowcomb"),
+            (0x1E43, "m", "dotbelowcomb"), (0x1E2A, "H", u(0x32E)), (0x1E2B, "h", u(0x32E)),
+            (0x1E06, "B", u(0x331)), (0x1E07, "b", u(0x331)), (0x1E34, "K", u(0x331)), (0x1E35, "k", u(0x331)),
+            (0x1E96, "h", u(0x331)), (0x1E28, "H", u(0x327)), (0x1E29, "h", u(0x327)),
+            (0x1E00, "A", u(0x325)), (0x1E01, "a", u(0x325))]
+    order = set(font.getGlyphOrder())
+    for cp, base, mk in todo:
+        if not new(cp) or base not in order or mk not in order:
+            continue
+        off = latin_attach(font, base, mk)
+        if off is None:
+            continue
+        compose(font, u(cp), [(base, 0, 0), (mk, off[0], off[1])])
+        cmap_new[cp] = u(cp); made_bases[u(cp)] = base
+    for cp, base, ref, stack in ((0x1E17, "e", "o", "macronacutesingle"), (0x1E16, "E", "O", "macronacutesingle.case")):
+        src = {0x1E17: u(0x1E53), 0x1E16: u(0x1E52)}[cp]
+        if new(cp) and src in order and stack in order and font["glyf"][src].isComposite():
+            a, b = latin_attach(font, base, u(0x304)), latin_attach(font, ref, u(0x304))
+            if a and b:
+                c = font["glyf"][src].components[1]
+                compose(font, u(cp), [(base, 0, 0), (stack, c.x + a[0] - b[0], c.y + a[1] - b[1])])
+                cmap_new[cp] = u(cp); made_bases[u(cp)] = base
+    # the new letters take their letter's anchors and its kerning
+    for st in _markbase(font):
+        bs = st.BaseCoverage.glyphs
+        for g, base in made_bases.items():
+            if base in bs and g not in bs:
+                st.BaseArray.BaseRecord.append(copy.deepcopy(st.BaseArray.BaseRecord[bs.index(base)]))
+                bs.append(g)
+        st.BaseArray.BaseCount = len(bs)
+    for lk in font["GPOS"].table.LookupList.Lookup:
+        for st in lk.SubTable:
+            st = st.ExtSubTable if lk.LookupType == 9 else st
+            if type(st).__name__ == "PairPos" and st.Format == 2:
+                for g, base in made_bases.items():
+                    if base in st.Coverage.glyphs and g not in st.Coverage.glyphs:
+                        st.Coverage.glyphs.append(g)
+                        c1 = st.ClassDef1.classDefs.get(base)
+                        if c1:
+                            st.ClassDef1.classDefs[g] = c1
+                    c2 = st.ClassDef2.classDefs.get(base)
+                    if c2:
+                        st.ClassDef2.classDefs[g] = c2
+    cd = font["GDEF"].table.GlyphClassDef.classDefs
+    for g in made_marks:
+        cd[g] = 3
+    for g in list(made_bases) + [u(c) for c in (0x2032, 0x2033, 0x2BE, 0x2BD, 0x2D2, 0x2D3)]:
+        if g in font.getGlyphOrder():
+            cd.setdefault(g, 1)
+
+
 def add_glyphs(font):
     cmap_new = {}
     empty = TTGlyphPen(None).glyph()
@@ -356,6 +505,7 @@ def add_glyphs(font):
     copy_glyph(font, HOLAM, HOLAM + ".float")
     yerah_ben_yomo(font)
     apparatus(font, cmap_new)
+    transliteration(font, cmap_new)
     # Unicode 18 (per the Taamey D documentation): sheva na and dagesh hazaq, drawn heavier
     if 0x5C8 not in font.getBestCmap():
         scaled_about_centre(font, u(0x5B0), u(0x5C8), 1.3); cmap_new[0x5C8] = u(0x5C8)
@@ -1162,7 +1312,7 @@ def rename(font, style_hint=None):
         elif n.nameID == 5:
             s = s + "; " + VERSION_NOTE
         elif n.nameID == 0:
-            s = s + " Hebrew layout for the Masoretic text: Biscop.org, 2026."
+            s = s + " Hebrew layout for the Masoretic text, critical signs and transliteration letters: Biscop.org, 2026."
         else:
             continue
         n.string = s
