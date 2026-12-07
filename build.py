@@ -39,7 +39,7 @@ from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 
 FAMILY_OLD = "FiraGO"
 FAMILY_NEW = "FiraGO Biscop"
-VERSION_NOTE = "Biscop 0.4"
+VERSION_NOTE = "Biscop 0.5"
 
 G = 30          # gap between neighbouring marks
 TOL = 12        # shifts and widenings smaller than this are not made
@@ -459,19 +459,36 @@ def transliteration(font, cmap_new):
                 c = font["glyf"][src].components[1]
                 compose(font, u(cp), [(base, 0, 0), (stack, c.x + a[0] - b[0], c.y + a[1] - b[1])])
                 cmap_new[cp] = u(cp); made_bases[u(cp)] = base
-    # the new letters take their letter's anchors and its kerning
+    inherit(font, made_bases)
+    cd = font["GDEF"].table.GlyphClassDef.classDefs
+    for g in made_marks:
+        cd[g] = 3
+    for g in list(made_bases) + [u(c) for c in (0x2032, 0x2033, 0x2BE, 0x2BD, 0x2D2, 0x2D3)]:
+        if g in font.getGlyphOrder():
+            cd.setdefault(g, 1)
+
+
+def inherit(font, made, shift=None):
+    """New letters take the mark anchors and the class kerning of the letters they were made from.
+    made: new glyph -> its letter; shift: new glyph -> how far its anchors move sideways."""
+    import copy
+    shift = shift or {}
     for st in _markbase(font):
         bs = st.BaseCoverage.glyphs
-        for g, base in made_bases.items():
+        for g, base in made.items():
             if base in bs and g not in bs:
-                st.BaseArray.BaseRecord.append(copy.deepcopy(st.BaseArray.BaseRecord[bs.index(base)]))
+                r = copy.deepcopy(st.BaseArray.BaseRecord[bs.index(base)])
+                for an in r.BaseAnchor:
+                    if an is not None and shift.get(g):
+                        an.XCoordinate = int(round(an.XCoordinate + shift[g]))
+                st.BaseArray.BaseRecord.append(r)
                 bs.append(g)
         st.BaseArray.BaseCount = len(bs)
     for lk in font["GPOS"].table.LookupList.Lookup:
         for st in lk.SubTable:
             st = st.ExtSubTable if lk.LookupType == 9 else st
             if type(st).__name__ == "PairPos" and st.Format == 2:
-                for g, base in made_bases.items():
+                for g, base in made.items():
                     if base in st.Coverage.glyphs and g not in st.Coverage.glyphs:
                         st.Coverage.glyphs.append(g)
                         c1 = st.ClassDef1.classDefs.get(base)
@@ -480,11 +497,193 @@ def transliteration(font, cmap_new):
                     c2 = st.ClassDef2.classDefs.get(base)
                     if c2:
                         st.ClassDef2.classDefs[g] = c2
+
+
+# ---------------------------------------------------------------- Coptic
+
+def _bez(p0, c1, c2, p3, n=18):
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        a, b, c, d = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3
+        out.append((a * p0[0] + b * c1[0] + c * c2[0] + d * p3[0], a * p0[1] + b * c1[1] + c * c2[1] + d * p3[1]))
+    return out
+
+
+def coptic(font, cmap_new):
+    """The Coptic alphabet, U+2C80-2CB1 and U+03E2-03EF, and the kai sign U+2CE4. Coptic is written
+    in Greek uncials with seven letters from Demotic, and its small letters are small capitals; so
+    most letters are FiraGO's own Greek and Cyrillic capitals and small capitals, some with a stem
+    lengthened, and alfa, laula, mi, shei, khei, gangia and dei are drawn in their strokes."""
+    import pathops
+    cm, order = font.getBestCmap(), set(font.getGlyphOrder())
+    if 0x2C80 in cm or 0x2C80 in cmap_new:
+        return
+    slant = math.tan(math.radians(-font["post"].italicAngle))
+    shear = Transform(1, 0, slant, 1, 0, 0)
+    gn = lambda cp: cm.get(cp)
+    sc = lambda cp: (cm.get(cp) or "") + ".sc"
+    made, shift = {}, {}
+
+    def upr(g):                                   # the glyph's points, upright
+        return [(x - slant * y, y) for c in contours(font, g) for op, args in c for (x, y) in args if args]
+
+    def box(g):
+        p = upr(g)
+        return min(x for x, y in p), min(y for x, y in p), max(x for x, y in p), max(y for x, y in p)
+
+    def stems(g):                                 # vertical and horizontal stroke of a T-shaped glyph
+        p = upr(g)
+        x0, y0, x1, y1 = box(g)
+        foot = [x for x, y in p if abs(y - y0) < 2]
+        ys = sorted({round(y) for x, y in p})
+        return max(foot) - min(foot), y1 - max(y for y in ys if y < y1 - 3)
+
+    def one(p):
+        path = pathops.Path()
+        pen = path.getPen()
+        if _area(p) < 0:
+            p = p[::-1]
+        pen.moveTo(p[0])
+        for q in p[1:]:
+            pen.lineTo(q)
+        pen.closePath()
+        return pathops.simplify(path, fix_winding=True)
+
+    def join(paths):
+        out = paths[0]
+        for p in paths[1:]:
+            out = pathops.op(out, p, pathops.PathOp.UNION, fix_winding=True)
+        return out
+
+    def poly_path(polys, clip=None):
+        path = join([one(p) for p in polys])
+        if clip:
+            path = pathops.op(path, one([(-3000, clip[0]), (3000, clip[0]), (3000, clip[1]), (-3000, clip[1])]),
+                              pathops.PathOp.INTERSECTION, fix_winding=True)
+        return path
+
+    def make(cp, parts=(), paths=(), adv=None, ref=None, dx=0):
+        """parts: FiraGO glyphs (already leaning in the Italics); paths: upright drawings."""
+        todo = []
+        for g in parts:
+            gp = pathops.Path()
+            pen = gp.getPen()
+            for c in contours(font, g):
+                replay(c, pen)
+            todo.append(pathops.simplify(gp, fix_winding=True))
+        for p in paths:
+            sp = pathops.Path()
+            p.draw(TransformPen(sp.getPen(), shear))
+            todo.append(pathops.simplify(sp, fix_winding=True))
+        path = pathops.simplify(join(todo), fix_winding=True, clockwise=True)
+        tp = TTGlyphPen(None)
+        path.draw(Cu2QuPen(tp, 0.7))
+        name = u(cp)
+        add_glyph(font, name, tp.glyph(), int(round(adv if adv is not None else font["hmtx"][parts[0]][0])))
+        cmap_new[cp] = name
+        r = ref or (parts[0] if parts else None)
+        if r:
+            made[name] = r
+            if dx:
+                shift[name] = dx
+
+    def lengthen(g, to, top=False):               # the stem under (or over) a glyph, carried on to y = `to`
+        p = upr(g)
+        x0, y0, x1, y1 = box(g)
+        edge = y1 if top else y0
+        xs = [x for x, y in p if abs(y - edge) < 2]
+        if top:
+            return poly_path([[(min(xs), edge - 5), (max(xs), edge - 5), (max(xs), to), (min(xs), to)]])
+        return poly_path([[(min(xs), edge + 5), (max(xs), edge + 5), (max(xs), to), (min(xs), to)]])
+
+    need = [gn(c) for c in (0x391, 0x399, 0x3A4, 0x39B, 0x39C, 0x3A7, 0x460, 0x68, 0x70)] + [sc(c) for c in (0x3B9, 0x3C4, 0x3BB, 0x3BC, 0x3C7, 0x461, 0x4BB)]
+    if any(g is None or g not in order for g in need):
+        return
+    desc = box("p")[1]
+
+    # 1. letters that FiraGO has in another script
+    plain = {0x2C82: gn(0x392), 0x2C84: gn(0x393), 0x2C86: gn(0x394), 0x2C88: gn(0x404), 0x2C8A: gn(0x3DA),
+             0x2C8C: gn(0x396), 0x2C8E: gn(0x397), 0x2C90: gn(0x398), 0x2C92: gn(0x399), 0x2C94: gn(0x39A),
+             0x2C9A: gn(0x39D), 0x2C9C: gn(0x1B7), 0x2C9E: gn(0x39F), 0x2CA0: gn(0x3A0), 0x2CA2: gn(0x3A1),
+             0x2CA4: gn(0x3F9), 0x2CA6: gn(0x3A4), 0x2CA8: gn(0x3A5), 0x2CAA: gn(0x3A6), 0x2CAC: gn(0x3A7),
+             0x2CAE: gn(0x3A8), 0x2CB0: gn(0x460),
+             0x2C83: sc(0x3B2), 0x2C85: sc(0x3B3), 0x2C87: sc(0x3B4), 0x2C89: sc(0x454), 0x2C8B: sc(0x3DB),
+             0x2C8D: sc(0x3B6), 0x2C8F: sc(0x3B7), 0x2C91: sc(0x3B8), 0x2C93: sc(0x3B9), 0x2C95: sc(0x3BA),
+             0x2C9B: sc(0x3BD), 0x2C9D: sc(0x292), 0x2C9F: sc(0x3BF), 0x2CA1: sc(0x3C0), 0x2CA5: sc(0x3F2),
+             0x2CA7: sc(0x3C4), 0x2CAB: gn(0x3D5), 0x2CAD: sc(0x3C7), 0x2CB1: sc(0x461),
+             0x3E8: "two", 0x3E9: "two.osf", 0x3EC: gn(0x431), 0x3ED: gn(0x3C3), 0x3E4: gn(0x427), 0x2CE4: gn(0x3D7)}
+    for cp, g in plain.items():
+        if g and g in order:
+            make(cp, [g])
+    # 2. small letters whose stem goes below the line
+    for cp, g, k in ((0x2CA3, sc(0x3C1), 1.0), (0x2CA9, sc(0x3C5), 0.75), (0x2CAF, sc(0x3C8), 0.75), (0x3E5, sc(0x447), 1.0)):
+        if g in order:
+            make(cp, [g], [lengthen(g, desc * k)])
+
+    # 3. drawn letters, capital and small
+    for small in (False, True):
+        I, T, L, M, X, W, Hh = ((sc(0x3B9), sc(0x3C4), sc(0x3BB), sc(0x3BC), sc(0x3C7), sc(0x461), sc(0x4BB)) if small
+                                else (gn(0x399), gn(0x3A4), gn(0x39B), gn(0x39C), gn(0x3A7), gn(0x460), gn(0x68)))
+        o = 1 if small else 0
+        sv, sh = stems(T)
+        H = box(I)[3]
+        w = sv * 0.94                                              # a slanting stroke
+        # laula and alfa: the long stroke falls from the upper left to the lower right
+        x0, _, x1, _ = box(L)
+        Wd = x1 - x0
+        k = (Wd * 0.80 - w * 0.6) / H                              # its run for a unit of fall
+        top, bot = (x0 + Wd * 0.14 + w * 0.6, H), (x1 - w * 0.6, 0)
+        at = lambda y: (top[0] + (bot[0] - top[0]) * (H - y) / H, y)          # a point on its middle line
+        long_ = _stroke([at(H + 60), at(-60)], w)
+        j = at(H * 0.56)
+        foot = (x0 + w * 0.55, 0)
+        leg = _stroke([(j[0] + (j[0] - foot[0]) * 0.02, j[1]), (foot[0] - (j[0] - foot[0]) * 60 / j[1], -60)], w)
+        make(0x2C96 + o, [], [poly_path([long_, leg], (0, H))], adv=font["hmtx"][L][0], ref=L)
+        ja, jb = at(H * 0.56), at(H * 0.25)
+        cnr = (x0 + w * 0.7, H * 0.27)
+        low = (x0 + Wd * 0.36, w * 0.5)
+        loop = ([ja, cnr] + _bez(cnr, (cnr[0], cnr[1] - H * 0.19), (x0 + Wd * 0.17, low[1]), low, 10)[1:]
+                + _bez(low, (x0 + Wd * 0.56, low[1]), (jb[0] - Wd * 0.07, jb[1] - H * 0.12), jb, 10)[1:])
+        make(0x2C80 + o, [], [poly_path([long_, _stroke(loop, min(w * 0.92, H * 0.17))], (0, H))], adv=font["hmtx"][L][0], ref=L)
+        # mi: two stems and a bow hung between their heads
+        x0, _, x1, _ = box(M)
+        Wd, cx = x1 - x0, (x0 + x1) / 2
+        bw = min(w * 0.92, Wd * 0.19)
+        dip = H * 0.24 + bw / 2
+        bow = (_bez((x0 + sv * 0.5, H + 30), (x0 + sv * 0.5 + Wd * 0.03, H * 0.30), (cx - Wd * 0.13, dip), (cx, dip), 14)
+               + _bez((cx, dip), (cx + Wd * 0.13, dip), (x1 - sv * 0.5 - Wd * 0.03, H * 0.30), (x1 - sv * 0.5, H + 30), 14)[1:])
+        mi = [[(x0, 0), (x0 + sv, 0), (x0 + sv, H), (x0, H)], [(x1 - sv, 0), (x1, 0), (x1, H), (x1 - sv, H)], _stroke(bow, bw)]
+        make(0x2C98 + o, [], [poly_path(mi, (0, H))], adv=font["hmtx"][M][0], ref=M)
+        # shei: the round omega with a tail swept back under it
+        x0, _, x1, _ = box(W)
+        Wd = x1 - x0
+        d = desc * (0.95 if small else 1.0)
+        tail = _bez((x1 - sv * 0.5, H * 0.40), (x1 - sv * 0.5, d * 0.70), (x1 - Wd * 0.22, d + w / 2), (x0 + Wd * 0.42, d + w / 2), 16)
+        make(0x3E2 + o, [W], [poly_path([_stroke(tail, w * 0.92)])])
+        # khei: h with its leg swept down to the left
+        p = upr(Hh)
+        hx0, hy0, hx1, hy1 = box(Hh)
+        legx = [x for x, y in p if abs(y - hy0) < 2 and x > (hx0 + hx1) / 2]
+        xr, lw = (min(legx) + max(legx)) / 2, max(legx) - min(legx)
+        Wd = hx1 - hx0
+        tail = _bez((xr, H * 0.06), (xr, d * 0.50), (xr - Wd * 0.50, d * 0.30), (xr - Wd * 0.52, d * 1.02), 16)
+        make(0x3E6 + o, [Hh], [poly_path([_stroke(tail, lw)], (d, H))])
+        # gangia: chi standing on a bar
+        x0, _, x1, _ = box(X)
+        make(0x3EA + o, [X], [poly_path([[(x0, 0), (x1, 0), (x1, sh), (x0, sh)]])])
+        # dei: the cross
+        x0, _, x1, _ = box(T)
+        cx, half = (x0 + x1) / 2, (x1 - x0) * 0.46
+        lo, hi, bar = (desc * 0.75, H + (box(gn(0x399))[3] - H) * 0.55, H - sh) if small else (0, H, H * 0.68)
+        cross = [[(cx - sv / 2, lo), (cx + sv / 2, lo), (cx + sv / 2, hi), (cx - sv / 2, hi)],
+                 [(cx - half, bar), (cx + half, bar), (cx + half, bar + sh), (cx - half, bar + sh)]]
+        make(0x3EE + o, [], [poly_path(cross)], adv=font["hmtx"][T][0], ref=T)
+
+    inherit(font, made, shift)
     cd = font["GDEF"].table.GlyphClassDef.classDefs
-    for g in made_marks:
-        cd[g] = 3
-    for g in list(made_bases) + [u(c) for c in (0x2032, 0x2033, 0x2BE, 0x2BD, 0x2D2, 0x2D3)]:
-        if g in font.getGlyphOrder():
+    for g in cmap_new.values():
+        if re.fullmatch(r"uni(2C[89AB][0-9A-F]|2CE4|03E[2-9A-F])", g):
             cd.setdefault(g, 1)
 
 
@@ -506,6 +705,7 @@ def add_glyphs(font):
     yerah_ben_yomo(font)
     apparatus(font, cmap_new)
     transliteration(font, cmap_new)
+    coptic(font, cmap_new)
     # Unicode 18 (per the Taamey D documentation): sheva na and dagesh hazaq, drawn heavier
     if 0x5C8 not in font.getBestCmap():
         scaled_about_centre(font, u(0x5B0), u(0x5C8), 1.3); cmap_new[0x5C8] = u(0x5C8)

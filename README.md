@@ -1,13 +1,14 @@
 # FiraGO Biscop
 
-*Version "Biscop 0.4" (2026-12-06; until 0.3 the family was "FiraGO Biblical Hebrew") on FiraGO 1.001, upstream commit `5bbcb9d` of github.com/bBoxType/FiraGO.*
+*Version "Biscop 0.5" (2026-12-07; until 0.3 the family was "FiraGO Biblical Hebrew") on FiraGO 1.001, upstream commit `5bbcb9d` of github.com/bBoxType/FiraGO.*
 
 A fork of FiraGO (bBox Type; SIL Open Font License 1.1, `OFL.txt`) made for the
 Biscop.org library of Bibles, Church Fathers and Bible dictionaries. Its Hebrew
 can set the Masoretic Text: every point and accent in any biblical combination,
 placed without collision. The outlines are FiraGO's; what is new is the layout
 of the script `hebr`, a handful of derived glyphs, the critical signs of
-the Greek New Testament (§3, 13) and the letters of transliteration (§3, 14). Latin, Greek, Arabic and the rest are
+the Greek New Testament (§3, 13), the letters of transliteration (§3, 14) and
+a Coptic alphabet (§3, 15). Latin, Greek, Arabic and the rest are
 otherwise untouched: the fonts are the whole of FiraGO, not a Hebrew subset.
 
 Guides: the *SBL Hebrew Font User Manual* 1.5x and the documentation of
@@ -30,7 +31,7 @@ github.com/bdenckla/MAM-basics).
 
 Rebuild: clone github.com/bBoxType/FiraGO, then
 `sh build_all.sh …/Fonts/FiraGO_TTF_1001 words.tsv`
-(Python 3.12 with fonttools, brotli, uharfbuzz, freetype-py, numpy).
+(Python 3.12 with fonttools, brotli, skia-pathops, uharfbuzz, freetype-py, numpy).
 
 ## 2. What FiraGO lacked
 
@@ -94,6 +95,19 @@ hides the points from positioning; the fork removes that.
     marks, U+0314, 032E, 0351, 0357, which attach as FiraGO's own marks do.
     The new letters kern as their base letters (`proofs/transliteration.png`).
 
+15. **Coptic** (0.5): the alphabet U+2C80–2CB1, the seven Demotic letters
+    U+03E2–03EF and the kai sign U+2CE4. Coptic is written in Greek uncials and
+    its small letters are small capitals, so 47 of the 65 glyphs are FiraGO's
+    own Greek and Cyrillic capitals and small capitals (Є for eie, the lunate
+    sigma for sima, Cyrillic omega for oou, stigma for sou, ezh for ksi, the
+    figure two for hori, Ч for fei, б and σ for shima); ro, ua, psi and fei
+    have their stems lengthened below the line; alfa, laula, mi, shei, khei,
+    gangia and dei are drawn in strokes by the build (`coptic`), after the
+    forms of Noto Sans Coptic. The overline U+0305 and the jinkim U+0300
+    attach by the anchors of the letters' sources (`proofs/coptic.png`).
+    Not included: the Old Coptic and dialect letters U+2CB2–2CE3, the symbols
+    and punctuation U+2CE5–2CFF, the joining overlines U+FE24–FE26.
+
 Encoding expected: the order of SBL Hebrew's manual (letter, shin/sin dot,
 dagesh, rafe, vowels, meteg, accents). HarfBuzz reorders marks by a modified
 combining class in any case, so most other orders give the same result; CGJ is
@@ -130,8 +144,8 @@ what holds an order that matters.
    "top meteg" for the dehi stress helper.
 2. Dual cantillation of the Decalogue is set as encoded (both accents on the
    letter); no special arrangement.
-3. New drawings: the yerah ben yomo and the critical signs; the transliteration
-   letters are composed; the medial-meteg hatafs, the
+3. New drawings: the yerah ben yomo, the critical signs and seven Coptic
+   letters (in capital and small); the transliteration letters are composed; the medial-meteg hatafs, the
    stress-helper forms and the other new marks are composed or scaled from
    FiraGO's outlines.
 4. Kerning between pointed words is FiraGO's; a mark group wider than its
@@ -139,7 +153,7 @@ what holds an order that matters.
 
 5. The other characters of the Biscop.org library that FiraGO lacks
    (`reports/biscop_library_missing_chars.tsv`, as it stood before 0.3):
-   Fraktur sigla, Coptic, Syriac, a few symbols.
+   Fraktur sigla, Syriac, a few symbols.
 
 ## 6. Licence
 

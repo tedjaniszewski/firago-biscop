@@ -3,3 +3,4 @@ brotli
 uharfbuzz
 freetype-py
 numpy
+skia-pathops

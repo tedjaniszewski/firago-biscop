@@ -8,6 +8,12 @@ Hebrew the layout needed to set the Masoretic Text. See README.md.
 
 ChangeLog
 ---------
+2026-12-07  Biscop 0.5.
+  - Coptic: U+2C80-2CB1, U+03E2-03EF, U+2CE4 (build.py, coptic). 47 glyphs are
+    FiraGO's Greek and Cyrillic capitals and small capitals; four have a stem
+    lengthened; alfa, laula, mi, shei, khei, gangia and dei are drawn. The
+    build now needs skia-pathops (outlines are joined without overlap).
+
 2026-12-06  Biscop 0.4.
   - Family renamed "FiraGO Biscop" (files FiraGOBiscop-*.ttf); repository
     github.com/tedjaniszewski/firago-biscop.
