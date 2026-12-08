@@ -39,7 +39,7 @@ from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 
 FAMILY_OLD = "FiraGO"
 FAMILY_NEW = "FiraGO Biscop"
-VERSION_NOTE = "Biscop 0.5"
+VERSION_NOTE = "Biscop 0.6"
 
 G = 30          # gap between neighbouring marks
 TOL = 12        # shifts and widenings smaller than this are not made
@@ -686,6 +686,248 @@ def coptic(font, cmap_new):
         if re.fullmatch(r"uni(2C[89AB][0-9A-F]|2CE4|03E[2-9A-F])", g):
             cd.setdefault(g, 1)
 
+# ---------------------------------------------------------------- Coptic marks
+
+COPT_OVER = (0x305, 0x33F, 0xFE24, 0xFE25, 0xFE26)
+
+
+def coptic_letters(font, cm):
+    return [cm[c] for c in list(range(0x2C80, 0x2CB2)) + list(range(0x3E2, 0x3F0)) if c in cm]
+
+
+def coptic_marks(font, cmap_new):
+    """What the Antinoou font (M. Everson, IACS) gives Coptic through its 6,303 precomposed
+    ligatures, done by rule: the overline U+0305, the double overline U+033F and the joining
+    overlines U+FE24-FE26 are as wide as their letter, so that they meet over a word; the Coptic
+    breathings U+2CF0, U+2CF1, the ni stroke U+2CEF and the double circumflex U+1DCD are drawn.
+    Returns the feature code that chooses each letter's overline."""
+    import copy
+    cm = dict(font.getBestCmap()); cm.update(cmap_new)
+    order = set(font.getGlyphOrder())
+    if 0x2C81 not in cm or 0xFE24 in cm or u(0x305) not in order or u(0x304) not in order:
+        return ""
+    slant = math.tan(math.radians(-font["post"].italicAngle))
+    cd = font["GDEF"].table.GlyphClassDef.classDefs
+    b5 = bounds(font, u(0x305))
+    th = b5[3] - b5[1]
+    Hs, Hc = bounds(font, cm[0x2C93])[3], bounds(font, cm[0x2C92])[3]
+    gap = Hs * 0.17
+    # hori takes the marks where sima takes them
+    made, shift = {}, {}
+    for h, s_ in ((0x3E8, 0x2CA4), (0x3E9, 0x2CA5)):
+        if h in cm and s_ in cm:
+            made[cm[h]] = cm[s_]
+            shift[cm[h]] = (font["hmtx"][cm[h]][0] - font["hmtx"][cm[s_]][0]) / 2
+    inherit(font, made, shift)
+    # default forms, for other letters
+    made_marks = {}
+    for cp in (0xFE24, 0xFE25, 0xFE26):
+        copy_glyph(font, u(0x305), u(cp), adv=0); cmap_new[cp] = u(cp); made_marks[u(cp)] = u(0x305)
+    pen = TTGlyphPen(None)
+    for dy in (0, th * 2.2):
+        for c in contours(font, u(0x305)):
+            replay(c, TransformPen(pen, Transform().translate(slant * dy, dy)))
+    add_glyph(font, u(0x33F), pen.glyph(), 0); cmap_new[0x33F] = u(0x33F); made_marks[u(0x33F)] = u(0x305)
+    # the breathings: a short upright with an arm to the right (asper) or to the left (lenis)
+    k4 = bounds(font, u(0x304))
+    cx = (k4[0] + k4[2]) / 2 - slant * (k4[1] + k4[3]) / 2
+    y0, hh, arm = k4[1], Hs * 0.30, Hs * 0.20
+    for cp, sgn in ((0x2CF0, 1), (0x2CF1, -1)):
+        x = cx - sgn * arm / 2
+        _poly_glyph(font, u(cp), [[(x - th / 2, y0), (x + th / 2, y0), (x + th / 2, y0 + hh), (x - th / 2, y0 + hh)],
+                                  sorted_rect(x, x + sgn * (arm + th / 2), y0 + hh / 2 - th / 2, y0 + hh / 2 + th / 2)], [], 0)
+        _union(font, u(cp))
+        cmap_new[cp] = u(cp); made_marks[u(cp)] = u(0x304)
+    for st in _markbase(font):
+        mk = st.MarkCoverage.glyphs
+        for g, kin in made_marks.items():
+            if kin in mk and g not in mk:
+                st.MarkArray.MarkRecord.append(copy.deepcopy(st.MarkArray.MarkRecord[mk.index(kin)]))
+                mk.append(g)
+        st.MarkArray.MarkCount = len(mk)
+    # the ni stroke, over the right shoulder of its letter, and the double circumflex over two letters
+    yb = Hs + gap
+    _poly_glyph(font, u(0x2CEF), [_stroke([(-Hs * 0.12, yb + th / 2), (Hs * 0.42, yb + th / 2), (Hs * 0.42, yb - th * 1.4)], th)], [], 0)
+    cmap_new[0x2CEF] = u(0x2CEF)
+    hw, rise = Hs * 0.62, Hs * 0.24
+    arc = (_bez((-hw, yb), (-hw * 0.55, yb + rise * 1.25), (-hw * 0.2, yb + rise), (0, yb + rise), 10)
+           + _bez((0, yb + rise), (hw * 0.2, yb + rise), (hw * 0.55, yb + rise * 1.25), (hw, yb), 10)[1:])
+    _poly_glyph(font, u(0x1DCD), [_stroke(arc, th)], [], 0)
+    cmap_new[0x1DCD] = u(0x1DCD)
+    for g in list(made_marks) + [u(0x2CEF), u(0x1DCD)]:
+        cd[g] = 3
+    drawn = [u(0x2CEF), u(0x1DCD)]
+    # overlines as wide as each letter
+    groups = {}
+    for cp in list(range(0x2C80, 0x2CB2)) + list(range(0x3E2, 0x3F0)):
+        if cp not in cm:
+            continue
+        g = cm[cp]
+        y = (Hs if cp & 1 else Hc) + gap
+        top = bounds(font, g)[3]
+        if top > y - gap * 0.5:
+            y = top + gap * 0.6
+        groups.setdefault((font["hmtx"][g][0], int(round(y))), []).append(g)
+    L = ["languagesystem DFLT dflt;", "languagesystem copt dflt;",
+         "@COPTOVER = [%s];" % " ".join(u(c) for c in COPT_OVER)]
+    ctx = []
+    for (adv, y), gs in sorted(groups.items()):
+        tag = "c%d_%d" % (adv, y)
+        spans = {0x305: [(-adv - 1, 1, 0)], 0xFE25: [(-adv - 1, 1, 0)], 0xFE24: [(-adv / 2, 1, 0)],
+                 0xFE26: [(-adv - 1, -adv / 2, 0)], 0x33F: [(-adv - 1, 1, 0), (-adv - 1, 1, th * 2.2)]}
+        subs = []
+        for cp, bars in spans.items():
+            name = "%s.%s" % (u(cp), tag)
+            _poly_glyph(font, name, [sorted_rect(a, b_, y + dy, y + dy + th) for a, b_, dy in bars], [], 0)
+            cd[name] = 3
+            drawn.append(name)
+            subs.append("sub %s by %s;" % (u(cp), name))
+        L.append("lookup %s { %s } %s;" % (tag, " ".join(subs), tag))
+        ctx.append("    sub [%s] @COPTOVER' lookup %s;" % (" ".join(gs), tag))
+    attach_at_advance(font, coptic_letters(font, cm), drawn)
+    L.append("feature ccmp {\n  lookup COPTOVER {\n    lookupflag UseMarkFilteringSet @COPTOVER;\n%s\n  } COPTOVER;\n} ccmp;" % "\n".join(ctx))
+    return "\n".join(L) + "\n"
+
+
+def attach_at_advance(font, bases, marks):
+    """Marks drawn in the letter's own measure (from its left side to its right) are tied to the
+    end of the letter's advance by an anchor, so that no engine places them by guesswork."""
+    todo = set(bases)
+    for st in _markbase(font):
+        bs = st.BaseCoverage.glyphs
+        here = [b for b in bs if b in todo]
+        if not here:
+            continue
+        todo -= set(here)
+        k = st.ClassCount
+        st.ClassCount = k + 1
+        for b, r in zip(bs, st.BaseArray.BaseRecord):
+            an = None
+            if b in here:
+                an = ot.Anchor()
+                an.Format, an.XCoordinate, an.YCoordinate = 1, font["hmtx"][b][0], 0
+            r.BaseAnchor.append(an)
+        mk = st.MarkCoverage.glyphs
+        for m in marks:
+            if m not in mk:
+                r = ot.MarkRecord()
+                r.Class = k
+                r.MarkAnchor = ot.Anchor()
+                r.MarkAnchor.Format, r.MarkAnchor.XCoordinate, r.MarkAnchor.YCoordinate = 1, 0, 0
+                st.MarkArray.MarkRecord.append(r)
+                mk.append(m)
+        st.MarkArray.MarkCount = len(mk)
+
+
+def sort_coverages(font):
+    """Coverage tables must run in glyph order; the records that go with them are moved too."""
+    gid = font.getReverseGlyphMap()
+    for lk in font["GPOS"].table.LookupList.Lookup:
+        for st in lk.SubTable:
+            st = st.ExtSubTable if lk.LookupType == 9 else st
+            t = type(st).__name__
+            if t == "MarkBasePos":
+                for cov, arr, rec in ((st.BaseCoverage, st.BaseArray, "BaseRecord"), (st.MarkCoverage, st.MarkArray, "MarkRecord")):
+                    z = sorted(zip(cov.glyphs, getattr(arr, rec)), key=lambda x: gid[x[0]])
+                    cov.glyphs = [a for a, b in z]
+                    setattr(arr, rec, [b for a, b in z])
+            elif t == "PairPos" and st.Format == 2:
+                st.Coverage.glyphs.sort(key=lambda g: gid[g])
+
+
+def sorted_rect(xa, xb, ya, yb):
+    xa, xb = min(xa, xb), max(xa, xb)
+    return [(xa, ya), (xb, ya), (xb, yb), (xa, yb)]
+
+
+def _union(font, name):
+    """Overlapping contours of a drawn glyph made one outline."""
+    import pathops
+    path = pathops.Path()
+    pen = path.getPen()
+    for c in contours(font, name):
+        sub = pathops.Path()
+        replay(c, sub.getPen())
+        sub = pathops.simplify(sub, fix_winding=True)
+        path = pathops.op(path, sub, pathops.PathOp.UNION, fix_winding=True) if len(list(path.segments)) else sub
+    path = pathops.simplify(path, fix_winding=True, clockwise=True)
+    tp = TTGlyphPen(None)
+    path.draw(Cu2QuPen(tp, 0.7))
+    font["glyf"][name] = tp.glyph()
+
+
+def merge_coptic(font, tmp):
+    """The Coptic `ccmp` of the feature file into GSUB, for DFLT and a new script `copt`
+    (in GPOS `copt` gets what DFLT has)."""
+    import copy
+    gd, ngd = font["GDEF"].table, tmp["GDEF"].table
+    nsets = getattr(ngd, "MarkGlyphSetsDef", None)
+    setoff = 0
+    if nsets is not None:
+        if getattr(gd, "MarkGlyphSetsDef", None) is None:
+            gd.MarkGlyphSetsDef = nsets
+            gd.Version = max(gd.Version, 0x00010002)
+        else:
+            setoff = len(gd.MarkGlyphSetsDef.Coverage)
+            gd.MarkGlyphSetsDef.Coverage.extend(nsets.Coverage)
+            gd.MarkGlyphSetsDef.MarkSetCount = len(gd.MarkGlyphSetsDef.Coverage)
+    T, N = font["GSUB"].table, tmp["GSUB"].table
+    off = len(T.LookupList.Lookup)
+
+    def fix(o):
+        if type(o).__name__ == "SubstLookupRecord":
+            o.LookupListIndex += off
+    for lk in N.LookupList.Lookup:
+        walk(lk.SubTable, fix)
+        if lk.LookupFlag & 0x10:
+            lk.MarkFilteringSet += setoff
+        T.LookupList.Lookup.append(lk)
+    T.LookupList.LookupCount = len(T.LookupList.Lookup)
+    fr = [f for f in N.FeatureList.FeatureRecord if f.FeatureTag == "ccmp"][0]
+    rec = ot.FeatureRecord()
+    rec.FeatureTag = "ccmp"
+    rec.Feature = ot.Feature()
+    rec.Feature.FeatureParams = None
+    rec.Feature.LookupListIndex = [i + off for i in fr.Feature.LookupListIndex]
+    rec.Feature.LookupCount = len(rec.Feature.LookupListIndex)
+    T.FeatureList.FeatureRecord.append(rec)
+    T.FeatureList.FeatureCount = len(T.FeatureList.FeatureRecord)
+    new = len(T.FeatureList.FeatureRecord) - 1
+    for tag in ("GSUB", "GPOS"):
+        X = font[tag].table
+        dflt = [s for s in X.ScriptList.ScriptRecord if s.ScriptTag == "DFLT"][0]
+        if tag == "GSUB":
+            dflt.Script.DefaultLangSys.FeatureIndex.append(new)
+            dflt.Script.DefaultLangSys.FeatureCount += 1
+        if not [s for s in X.ScriptList.ScriptRecord if s.ScriptTag == "copt"]:
+            sr = ot.ScriptRecord()
+            sr.ScriptTag = "copt"
+            sr.Script = ot.Script()
+            sr.Script.DefaultLangSys = copy.deepcopy(dflt.Script.DefaultLangSys)
+            sr.Script.LangSysRecord = []
+            sr.Script.LangSysCount = 0
+            X.ScriptList.ScriptRecord.append(sr)
+            X.ScriptList.ScriptRecord.sort(key=lambda s: s.ScriptTag)
+            X.ScriptList.ScriptCount = len(X.ScriptList.ScriptRecord)
+    _resort_features(T)
+
+
+def _resort_features(T):
+    recs = T.FeatureList.FeatureRecord
+    perm = sorted(range(len(recs)), key=lambda i: (recs[i].FeatureTag, i))
+    newpos = {old: new for new, old in enumerate(perm)}
+    T.FeatureList.FeatureRecord = [recs[i] for i in perm]
+    for s in T.ScriptList.ScriptRecord:
+        for ls in ([s.Script.DefaultLangSys] if s.Script.DefaultLangSys else []) + [l.LangSys for l in s.Script.LangSysRecord]:
+            ls.FeatureIndex = sorted(newpos[i] for i in ls.FeatureIndex)
+            if ls.ReqFeatureIndex != 0xFFFF:
+                ls.ReqFeatureIndex = newpos[ls.ReqFeatureIndex]
+    fv = getattr(T, "FeatureVariations", None)
+    if fv is not None:
+        for r in fv.FeatureVariationRecord:
+            for sub in r.FeatureTableSubstitution.SubstitutionRecord:
+                sub.FeatureIndex = newpos[sub.FeatureIndex]
+
 
 def add_glyphs(font):
     cmap_new = {}
@@ -706,6 +948,7 @@ def add_glyphs(font):
     apparatus(font, cmap_new)
     transliteration(font, cmap_new)
     coptic(font, cmap_new)
+    font._coptic_fea = coptic_marks(font, cmap_new)
     # Unicode 18 (per the Taamey D documentation): sheva na and dagesh hazaq, drawn heavier
     if 0x5C8 not in font.getBestCmap():
         scaled_about_centre(font, u(0x5B0), u(0x5C8), 1.3); cmap_new[0x5C8] = u(0x5C8)
@@ -719,6 +962,8 @@ def add_glyphs(font):
             replay(c, pen)
             replay(c, ReverseContourPen(TransformPen(pen, Transform().translate(cx, cy).scale(0.62).translate(-cx, -cy))))
         add_glyph(font, u(0x25E6), pen.glyph(), font["hmtx"]["bullet"][0]); cmap_new[0x25E6] = u(0x25E6)
+    font.setGlyphOrder(font.getGlyphOrder())
+    sort_coverages(font)
     for t in font["cmap"].tables:
         if t.isUnicode():
             for cp, g in cmap_new.items():
@@ -1525,6 +1770,7 @@ def build(src, dst, fea_out=None):
             del font[t]
     font["glyf"].keys()                       # load
     add_glyphs(font)
+    cfea = getattr(font, "_coptic_fea", "")
     M = Metrics(font)
     fea, newmarks, stats = make_fea(font, M)
     if fea_out:
@@ -1543,6 +1789,15 @@ def build(src, dst, fea_out=None):
     buf.seek(0)
     font = TTFont(buf)
     merge_layout(font, tmp, {"GSUB": ("ccmp",), "GPOS": ("mark", "mkmk", "abvm", "blwm")})
+    if cfea:
+        buf = io.BytesIO()
+        font.save(buf)
+        buf.seek(0)
+        tmp = TTFont(buf)
+        addOpenTypeFeaturesFromString(tmp, cfea, tables=["GSUB", "GDEF"])
+        buf.seek(0)
+        font = TTFont(buf)
+        merge_coptic(font, tmp)
     rename(font)
     font.save(dst)
     return stats

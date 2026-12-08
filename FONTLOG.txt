@@ -8,6 +8,18 @@ Hebrew the layout needed to set the Masoretic Text. See README.md.
 
 ChangeLog
 ---------
+2026-12-07  Biscop 0.6.
+  - Coptic marks, to the standard of the Antinoou font (build.py,
+    coptic_marks): U+0305, U+033F and the new joining overlines U+FE24-FE26
+    are as wide as their Coptic letter (ccmp for DFLT and the new script copt,
+    one glyph for each width and height); new U+2CF0, 2CF1 (breathings), 2CEF
+    (ni stroke), 1DCD (double circumflex); hori takes marks.
+  - Marks drawn in the letter's measure are anchored to the end of its advance
+    (attach_at_advance), so that CoreText places them as HarfBuzz does.
+  - Coverage tables that the build adds to are put in glyph order with their
+    records (sort_coverages); 0.4 and 0.5 were in order already, giving hori
+    its anchors would have put one out.
+
 2026-12-07  Biscop 0.5.
   - Coptic: U+2C80-2CB1, U+03E2-03EF, U+2CE4 (build.py, coptic). 47 glyphs are
     FiraGO's Greek and Cyrillic capitals and small capitals; four have a stem

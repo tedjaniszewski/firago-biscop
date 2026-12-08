@@ -1,6 +1,6 @@
 # FiraGO Biscop
 
-*Version "Biscop 0.5" (2026-12-07; until 0.3 the family was "FiraGO Biblical Hebrew") on FiraGO 1.001, upstream commit `5bbcb9d` of github.com/bBoxType/FiraGO.*
+*Version "Biscop 0.6" (2026-12-07; until 0.3 the family was "FiraGO Biblical Hebrew") on FiraGO 1.001, upstream commit `5bbcb9d` of github.com/bBoxType/FiraGO.*
 
 A fork of FiraGO (bBox Type; SIL Open Font License 1.1, `OFL.txt`) made for the
 Biscop.org library of Bibles, Church Fathers and Bible dictionaries. Its Hebrew
@@ -8,7 +8,7 @@ can set the Masoretic Text: every point and accent in any biblical combination,
 placed without collision. The outlines are FiraGO's; what is new is the layout
 of the script `hebr`, a handful of derived glyphs, the critical signs of
 the Greek New Testament (§3, 13), the letters of transliteration (§3, 14) and
-a Coptic alphabet (§3, 15). Latin, Greek, Arabic and the rest are
+a Coptic alphabet with its marks (§3, 15, 16). Latin, Greek, Arabic and the rest are
 otherwise untouched: the fonts are the whole of FiraGO, not a Hebrew subset.
 
 Guides: the *SBL Hebrew Font User Manual* 1.5x and the documentation of
@@ -105,8 +105,27 @@ hides the points from positioning; the fork removes that.
     gangia and dei are drawn in strokes by the build (`coptic`), after the
     forms of Noto Sans Coptic. The overline U+0305 and the jinkim U+0300
     attach by the anchors of the letters' sources (`proofs/coptic.png`).
-    Not included: the Old Coptic and dialect letters U+2CB2–2CE3, the symbols
-    and punctuation U+2CE5–2CFF, the joining overlines U+FE24–FE26.
+
+16. **Coptic marks** (0.6), after a study of the Antinoou font (M. Everson and
+    the IACS, 1.006), the font in which Coptic scholarship is set. Antinoou has
+    no mark positioning: one ligature table of 6,303 entries turns each letter
+    with its marks into a precomposed glyph (every letter with U+0300, 0301,
+    0302, 0304, 0305, 0307, 0308, 0323, FE24–FE26, each also with the dot below
+    in either order; 54 letters with U+033F; eta with the breathings), and its
+    overlines are as wide as their letter, so that they meet over a word. The
+    fork gives the same by rule (`coptic_marks`): U+0305, U+033F and the
+    joining overlines U+FE24–FE26 on a Coptic letter become a bar of that
+    letter's width (`ccmp`, for `DFLT` and the new script `copt`; other marks
+    between are passed over), at one height for small letters and one for
+    capitals, higher over a tall letter; the breathings U+2CF0, U+2CF1, the ni
+    stroke U+2CEF and the double circumflex U+1DCD are drawn; hori takes
+    marks; the other marks attach by FiraGO's anchors and stack by its own
+    rules (`proofs/coptic_marks.png`; `proofs/coptic_compare.png` sets the
+    alphabet beside Noto Sans Coptic, Antinoou and Cardo).
+    Not included, and in Antinoou: the Old Coptic, dialect and Old Nubian
+    letters U+2CB2–2CE3, 2CEB–2CEE, 2CF2, 2CF3; the symbols U+2CE5–2CEA; the
+    punctuation U+2CF9–2CFF; Antinoou's two ligatures of abbreviation (pi with
+    shima-sima, tau-ro with o); U+0486 on Latin I.
 
 Encoding expected: the order of SBL Hebrew's manual (letter, shin/sin dot,
 dagesh, rafe, vowels, meteg, accents). HarfBuzz reorders marks by a modified
@@ -127,14 +146,21 @@ what holds an order that matters.
    before its marks are attached and shifts a group's first mark before the
    others are chained to it, because CoreText does not carry a later movement
    of a letter or a mark to what is attached to it, and HarfBuzz does.
-3. Not tested: Safari itself (it normalises text before CoreText sees it),
+3. Coptic (0.6): `engines.py` on `coptic_words.tsv` (each of the 64 letters with
+   each mark and pair of marks that Antinoou provides for, and eight words;
+   1,416 sequences) in all thirty fonts: the same in both engines but for the
+   64 sequences that have the overline before the dot below, where the two
+   engines list the marks in a different order and set them in the same
+   places. The shapes were judged by eye against Noto Sans Coptic and Antinoou
+   in Regular and Italic only, and not against a printed Coptic text.
+4. Not tested: Safari itself (it normalises text before CoreText sees it),
    DirectWrite/Uniscribe (Windows, Word), and Word on the Mac.
-4. The checker does not test dagesh, shin and sin dots against their own
+5. The checker does not test dagesh, shin and sin dots against their own
    letter, and it cannot judge whether a placement is the right one, only that
    nothing touches. The proofs were read by eye at one size, Regular chiefly.
-5. The Italics: FiraGO's Hebrew italic is a sloped Hebrew. The same build
+6. The Italics: FiraGO's Hebrew italic is a sloped Hebrew. The same build
    serves it; it was checked by the two programs and one proof sheet only.
-6. Vertical extent: three stacked things (rafe + accent, accent + upper
+7. Vertical extent: three stacked things (rafe + accent, accent + upper
    punctum) rise above FiraGO's line height; set the line spacing at 1.6 or more
    for pointed text.
 
